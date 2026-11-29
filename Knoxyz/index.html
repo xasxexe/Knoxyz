@@ -203,7 +203,7 @@
   </div>
 </div>
 
-<script src="biomes.js"></script>
+<script src="biomes.js?v=3"></script>
 <script>
 // ── Supabase ───────────────────────────────────────────────────────────────
 const SB_URL='https://isbanpioueifclkgwgxz.supabase.co';
@@ -899,8 +899,18 @@ function buildWhiteWallPath(vis){
   }
 }
 // ═══ Биомы живут в отдельном файле biomes.js. Здесь — только вызовы его API; без файла игра работает как обычно ═══
-const biomes=window.Biomes||{coverage:0,reset(){},update(){},drawBackground(){},drawForeground(){},drawTrail(){},npcKindAt:()=>null,wallClass:()=>0,
-  wallStyle:()=>({core:'rgb(255,255,255)',glow:'rgba(200,230,255,0.75)',soft:'rgba(255,255,255,0.07)'})};
+const biomes=(()=>{                                      // обёртка: любой сбой или устаревший biomes.js не должен ломать игру
+  const B=window.Biomes||{},DEF={core:'rgb(255,255,255)',glow:'rgba(200,230,255,0.75)',soft:'rgba(255,255,255,0.07)'};
+  let warned=false;
+  const warn=e=>{if(!warned){warned=true;console.warn('KNOXYZ: biomes.js отсутствует/устарел или дал сбой — игра продолжает без этой части.',e)}};
+  const call=(name,fb)=>function(a,b,c,d){try{return B[name]?B[name](a,b,c,d):fb}catch(e){warn(e);return fb}};
+  if(window.Biomes)for(const k of['reset','update','drawBackground','drawForeground','drawTrail','wallClass','wallStyle','npcKindAt'])if(!B[k])warn('нет функции '+k+' — обнови biomes.js');
+  const style=call('wallStyle',DEF);
+  const api={reset:call('reset'),update:call('update'),drawBackground:call('drawBackground'),drawForeground:call('drawForeground'),drawTrail:call('drawTrail'),
+    wallClass:call('wallClass',0),wallStyle:k=>style(k)||DEF,npcKindAt:call('npcKindAt',null)};
+  Object.defineProperty(api,'coverage',{get(){try{return B.coverage||0}catch(e){return 0}}});
+  return api;
+})();
 const view={camX:0,camY:0,W:0,H:0},trailPl={x:0,y:0,vx:0,vy:0,r:0};   // данные игры для биомов
 var lastSO='';                                                          // прозрачность замороженных звёзд меню над игрой
 function setStarsOpacity(o){const s=o.toFixed(2);if(s!==lastSO){lastSO=s;starsCanvas.style.opacity=s}}
@@ -1120,8 +1130,7 @@ const ICE_ACCEL=0.38,ICE_FRICTION=0.80;
 
 const GAME_SPEED=2; // скорость всей игры (1 = как было, 2 = вдвое быстрее)
 let DT=1,lastFrame=0; // DT = прошедшее время в «кадрах по 60 Гц»: 1 на 60 Гц, 0.2 на 300 Гц
-function gameLoop(now){
-  if(!gameRunning)return;
+function gameFrame(now){
   const tNow=now||performance.now();
   const rawDt=lastFrame?Math.min(Math.max((tNow-lastFrame)/16.667,0.05),3):1;
   const dt=rawDt*GAME_SPEED;
@@ -1159,7 +1168,12 @@ function gameLoop(now){
   biomes.drawTrail(ctx,view,dt,trailPl);
   drawPlayer();checkCrystals();checkRedWall();checkHealZone();
   biomes.drawForeground(ctx,view,t);
-  requestAnimationFrame(gameLoop);
+}
+let loopErrors=0;
+function gameLoop(now){
+  if(!gameRunning)return;
+  try{gameFrame(now)}catch(e){if(loopErrors++<3)console.error('KNOXYZ: ошибка в кадре (игра продолжает работать):',e)}
+  if(gameRunning)requestAnimationFrame(gameLoop);
 }
 
 window.addEventListener('beforeunload',()=>savePlaytime());
