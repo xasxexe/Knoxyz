@@ -641,14 +641,62 @@ function bfsPath(startWx,startWy,goalWx,goalWy){
 const npcs=[],bullets=[];
 let playerHP=3,lastNpcSpawn=0;
 const NPC_SPEED=1.9,BULLET_SPEED=4.5,FAN_ANGLE=.2;   // FAN_ANGLE — угол между пулями веера (рад)
+const KUNAI_RATE=420,KUNAI_SPEED=6.5,KUNAI_LIFE=100;   // кунаи: бросок раз в 420 мс по одному, быстрее пуль
+const NPC_SPAWN_CHANCE=.0011;                          // шанс появления за кадр; подобран так, чтобы НПС было столько же, сколько до исправления спавна
+
+// ── Виды НПС: у каждого своё оружие и вид. Какой вид появится в точке — решает система биомов (npcKindAt) ──
+const NPC_KINDS={
+  skull:{r:14,                                          // обычный: череп, залп веером из трёх раз в секунду
+    shoot(n,t){
+      if(t-n.lastShot<1000)return;n.lastShot=t;
+      const aim=Math.atan2(player.wy-n.wy,player.wx-n.wx);
+      for(let k=-1;k<=1;k++){                           // k=0 — центральная (впереди), ±1 — боковые
+        const a=aim+k*FAN_ANGLE,R=n.r+12+(k===0?10:0);
+        bullets.push({wx:n.wx+Math.cos(a)*R,wy:n.wy+Math.sin(a)*R,vx:Math.cos(a)*BULLET_SPEED,vy:Math.sin(a)*BULLET_SPEED,life:140});
+      }
+    },
+    draw(n,sx,sy){
+      ctx.beginPath();ctx.arc(sx,sy,n.r,0,Math.PI*2);ctx.fillStyle='#cc0000';ctx.shadowColor='#ff0000';ctx.shadowBlur=12;ctx.fill();ctx.shadowBlur=0;
+      ctx.save();ctx.translate(sx,sy);
+      const s=n.r*0.7;
+      ctx.beginPath();ctx.arc(0,-s*.1,s*.55,0,Math.PI*2);ctx.fillStyle='#000';ctx.fill();
+      ctx.fillRect(-s*.35,s*.1,s*.7,s*.38);
+      ctx.fillStyle='#cc0000';
+      ctx.beginPath();ctx.arc(-s*.18,-s*.12,s*.13,0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.arc(s*.18,-s*.12,s*.13,0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.arc(0,s*.08,s*.08,0,Math.PI*2);ctx.fill();
+      ctx.fillRect(-s*.32,s*.12,s*.18,s*.28);ctx.fillRect(s*.14,s*.12,s*.18,s*.28);
+      ctx.restore();
+      const ang=Math.atan2(player.wy-n.wy,player.wx-n.wx);
+      ctx.beginPath();ctx.moveTo(sx+Math.cos(ang)*n.r,sy+Math.sin(ang)*n.r);ctx.lineTo(sx+Math.cos(ang)*(n.r+14),sy+Math.sin(ang)*(n.r+14));
+      ctx.strokeStyle='rgba(255,255,255,0.7)';ctx.lineWidth=3;ctx.shadowColor='#fff';ctx.shadowBlur=4;ctx.stroke();ctx.shadowBlur=0;
+    }},
+  kunai:{r:14,                                          // пустынный: жёлтый, три обмотки, быстро кидает кунаи по одному
+    shoot(n,t){
+      if(t-n.lastShot<KUNAI_RATE)return;n.lastShot=t;
+      const a=Math.atan2(player.wy-n.wy,player.wx-n.wx),R=n.r+10;
+      bullets.push({kind:'kunai',wx:n.wx+Math.cos(a)*R,wy:n.wy+Math.sin(a)*R,vx:Math.cos(a)*KUNAI_SPEED,vy:Math.sin(a)*KUNAI_SPEED,life:KUNAI_LIFE});
+    },
+    draw(n,sx,sy){
+      const r=n.r,ang=Math.atan2(player.wy-n.wy,player.wx-n.wx),lx=Math.cos(ang)*2,ly=Math.sin(ang)*2;
+      ctx.beginPath();ctx.arc(sx,sy,r,0,6.283);ctx.fillStyle='#e2c65c';ctx.shadowColor='#ffd24a';ctx.shadowBlur=12;ctx.fill();ctx.shadowBlur=0;
+      ctx.save();ctx.beginPath();ctx.arc(sx,sy,r,0,6.283);ctx.clip();
+      ctx.strokeStyle='#8a6a1a';ctx.lineWidth=3;
+      for(const k of[-.62,0,.62]){ctx.beginPath();ctx.moveTo(sx-r,sy+k*r-4);ctx.lineTo(sx+r,sy+k*r+4);ctx.stroke()}   // три обмотки
+      ctx.restore();
+      ctx.fillStyle='#2a1c04';                           // глаза между обмотками смотрят на игрока
+      for(const e of[-1,1]){ctx.beginPath();ctx.arc(sx+e*r*.32+lx,sy-r*.3+ly,r*.12,0,6.283);ctx.fill()}
+    }}
+};
 
 function spawnNpc(){
   for(let tries=0;tries<12;tries++){                       // до 12 попыток найти подходящее место
     const angle=Math.random()*Math.PI*2,dist=400+Math.random()*300;
     const wx=player.wx+Math.cos(angle)*dist,wy=player.wy+Math.sin(angle)*dist;
-    if(!npcCanMove(wx,wy,14+6))continue;                   // всё тело + запас 6px от стен и зелёных зон
+    const k=biomes.npcKindAt(wx,wy),kind=NPC_KINDS[k]?k:'skull',r=NPC_KINDS[kind].r;   // вид НПС зависит от биома места
+    if(!npcCanMove(wx,wy,r+6))continue;                    // всё тело + запас 6px от стен и зелёных зон
     if(!bfsPath(wx,wy,player.wx,player.wy).length)continue; // и до игрока должен быть путь (не запертая ниша)
-    npcs.push({wx,wy,r:14,lastShot:0,path:[],stuck:0,lastBfs:performance.now()-Math.random()*BFS_CACHE_TTL});
+    npcs.push({kind,wx,wy,r,lastShot:0,path:[],stuck:0,lastBfs:performance.now()-Math.random()*BFS_CACHE_TTL});
     return;
   }
 }
@@ -712,15 +760,7 @@ function updateNpcs(t){
       if(ed<n.r+m.r&&ed>0){const sep=(n.r+m.r-ed)*0.5,ux=ex/ed,uy=ey/ed;npcNudge(n,ux*sep,uy*sep);npcNudge(m,-ux*sep,-uy*sep);}
     }
 
-    // shoot
-    if(t-n.lastShot>1000){
-      n.lastShot=t;
-      const aim=Math.atan2(player.wy-n.wy,player.wx-n.wx);
-      for(let k=-1;k<=1;k++){                              // k=0 — центральная (впереди), ±1 — боковые
-        const a=aim+k*FAN_ANGLE,R=n.r+12+(k===0?10:0);     // точка вылета лежит на дуге, центральная дальше
-        bullets.push({wx:n.wx+Math.cos(a)*R,wy:n.wy+Math.sin(a)*R,vx:Math.cos(a)*BULLET_SPEED,vy:Math.sin(a)*BULLET_SPEED,life:140});
-      }
-    }
+    NPC_KINDS[n.kind].shoot(n,t);
   }
 }
 
@@ -779,26 +819,20 @@ function drawNpcs(){
   for(const n of npcs){
     const sx=n.wx-camX,sy=n.wy-camY;
     if(sx<-60||sx>W+60||sy<-60||sy>H+60)continue;
-    ctx.beginPath();ctx.arc(sx,sy,n.r,0,Math.PI*2);ctx.fillStyle='#cc0000';ctx.shadowColor='#ff0000';ctx.shadowBlur=12;ctx.fill();ctx.shadowBlur=0;
-    ctx.save();ctx.translate(sx,sy);
-    const s=n.r*0.7;
-    ctx.beginPath();ctx.arc(0,-s*.1,s*.55,0,Math.PI*2);ctx.fillStyle='#000';ctx.fill();
-    ctx.fillRect(-s*.35,s*.1,s*.7,s*.38);
-    ctx.fillStyle='#cc0000';
-    ctx.beginPath();ctx.arc(-s*.18,-s*.12,s*.13,0,Math.PI*2);ctx.fill();
-    ctx.beginPath();ctx.arc(s*.18,-s*.12,s*.13,0,Math.PI*2);ctx.fill();
-    ctx.beginPath();ctx.arc(0,s*.08,s*.08,0,Math.PI*2);ctx.fill();
-    ctx.fillRect(-s*.32,s*.12,s*.18,s*.28);ctx.fillRect(s*.14,s*.12,s*.18,s*.28);
-    ctx.restore();
-    const ang=Math.atan2(player.wy-n.wy,player.wx-n.wx);
-    ctx.beginPath();ctx.moveTo(sx+Math.cos(ang)*n.r,sy+Math.sin(ang)*n.r);ctx.lineTo(sx+Math.cos(ang)*(n.r+14),sy+Math.sin(ang)*(n.r+14));
-    ctx.strokeStyle='rgba(255,255,255,0.7)';ctx.lineWidth=3;ctx.shadowColor='#fff';ctx.shadowBlur=4;ctx.stroke();ctx.shadowBlur=0;
+    NPC_KINDS[n.kind].draw(n,sx,sy);
   }
 }
 
 function drawBullets(){
   for(const b of bullets){
     const sx=b.wx-camX,sy=b.wy-camY;
+    if(b.kind==='kunai'){                                   // вытянутый ромб, повёрнут по направлению полёта
+      ctx.save();ctx.translate(sx,sy);ctx.rotate(Math.atan2(b.vy,b.vx));
+      ctx.beginPath();ctx.moveTo(11,0);ctx.lineTo(0,3.3);ctx.lineTo(-9,0);ctx.lineTo(0,-3.3);ctx.closePath();
+      ctx.fillStyle='#ffe28a';ctx.shadowColor='#ffc83c';ctx.shadowBlur=8;ctx.fill();ctx.shadowBlur=0;
+      ctx.strokeStyle='rgba(120,80,10,.65)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(9,0);ctx.lineTo(-7,0);ctx.stroke();
+      ctx.restore();continue;
+    }
     ctx.beginPath();ctx.arc(sx,sy,4,0,Math.PI*2);ctx.fillStyle='#ff4400';ctx.shadowColor='#ff6600';ctx.shadowBlur=8;ctx.fill();ctx.shadowBlur=0;
   }
 }
@@ -865,7 +899,7 @@ function buildWhiteWallPath(vis){
   }
 }
 // ═══ Биомы живут в отдельном файле biomes.js. Здесь — только вызовы его API; без файла игра работает как обычно ═══
-const biomes=window.Biomes||{coverage:0,reset(){},update(){},drawBackground(){},drawForeground(){},drawTrail(){},wallClass:()=>0,
+const biomes=window.Biomes||{coverage:0,reset(){},update(){},drawBackground(){},drawForeground(){},drawTrail(){},npcKindAt:()=>null,wallClass:()=>0,
   wallStyle:()=>({core:'rgb(255,255,255)',glow:'rgba(200,230,255,0.75)',soft:'rgba(255,255,255,0.07)'})};
 const view={camX:0,camY:0,W:0,H:0},trailPl={x:0,y:0,vx:0,vy:0,r:0};   // данные игры для биомов
 var lastSO='';                                                          // прозрачность замороженных звёзд меню над игрой
@@ -1114,7 +1148,7 @@ function gameLoop(now){
   biomes.drawBackground(ctx,view,t);
   setStarsOpacity(1-biomes.coverage);                            // звёзды из меню гаснут, когда фон биома закрывает небо
   const vis=getVisible();
-  if(t-lastNpcSpawn>3000&&Math.random()<0.003*rawDt){lastNpcSpawn=t;spawnNpc();}
+  if(t-lastNpcSpawn>3000&&Math.random()<NPC_SPAWN_CHANCE*rawDt){lastNpcSpawn=t;spawnNpc();}
   updateNpcs(t);updateBullets();
   drawWalls(vis);
   drawZones(vis,'redSet','#ff3333','rgba(255,60,60,0.9)','rgba(255,30,30,0.1)');
