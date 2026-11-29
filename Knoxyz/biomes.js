@@ -13,6 +13,7 @@
      Biomes.wallClass(wx, wy)  → число      класс цвета стены в точке мира
      Biomes.wallStyle(class)   → {core,glow,soft}  CSS-цвета для класса
      Biomes.coverage           0..1  насколько небо закрыто биомом (гасит звёзды меню)
+     Biomes.npcKindAt(wx, wy)  → строка|null  вид НПС для этой точки (null = обычный)
      Biomes.amountAt(id, wx, wy)  0..1  сколько биома в точке (для отладки)
    где view = {camX, camY, W, H}, player = {x, y, vx, vy, r}; dt — в «кадрах 60 Гц».
 
@@ -77,6 +78,7 @@ const DESERT = (() => {
 
   return {
     id: 'desert',
+    npc: 'kunai',                                           // какой вид НПС появляется в этом биоме (виды описаны в игре)
     wall: { core: [255, 210, 74], glow: [255, 200, 60, .75], soft: [255, 190, 40, .08] },
     amountAt: (wx, wy) => blobAmount(wx, wy, 1),
 
@@ -203,6 +205,7 @@ const Biomes = {
     return step ? bi * STEPS + step : 0;
   },
   wallStyle(cls) { return styles[cls] || styles[0]; },
+  npcKindAt(wx, wy) { for (const b of REGISTRY) if (b.npc && b.amountAt(wx, wy) >= .5) return b.npc; return null; },
   amountAt(id, wx, wy) { const b = REGISTRY.find(x => x.id === id); return b ? b.amountAt(wx, wy) : 0; }
 };
 
