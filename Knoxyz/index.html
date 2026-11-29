@@ -641,12 +641,12 @@ function bfsPath(startWx,startWy,goalWx,goalWy){
 const npcs=[],bullets=[];
 let playerHP=3,lastNpcSpawn=0;
 const NPC_SPEED=1.9,BULLET_SPEED=4.5,FAN_ANGLE=.2;   // FAN_ANGLE — угол между пулями веера (рад)
-const KUNAI_RATE=420,KUNAI_SPEED=6.5,KUNAI_LIFE=100;   // кунаи: бросок раз в 420 мс по одному, быстрее пуль
+const KUNAI_RATE=420,KUNAI_SPEED=6.5,KUNAI_LIFE=100,MUMMY_SPEED=NPC_SPEED*1.2;   // мумия бегает на 20% быстрее скелета;   // кунаи: бросок раз в 420 мс по одному, быстрее пуль
 const NPC_SPAWN_CHANCE=.0011;                          // шанс появления за кадр; подобран так, чтобы НПС было столько же, сколько до исправления спавна
 
 // ── Виды НПС: у каждого своё оружие и вид. Какой вид появится в точке — решает система биомов (npcKindAt) ──
 const NPC_KINDS={
-  skull:{r:14,                                          // обычный: череп, залп веером из трёх раз в секунду
+  skull:{r:14,speed:NPC_SPEED,                                        // обычный: череп, залп веером из трёх раз в секунду
     shoot(n,t){
       if(t-n.lastShot<1000)return;n.lastShot=t;
       const aim=Math.atan2(player.wy-n.wy,player.wx-n.wx);
@@ -671,7 +671,7 @@ const NPC_KINDS={
       ctx.beginPath();ctx.moveTo(sx+Math.cos(ang)*n.r,sy+Math.sin(ang)*n.r);ctx.lineTo(sx+Math.cos(ang)*(n.r+14),sy+Math.sin(ang)*(n.r+14));
       ctx.strokeStyle='rgba(255,255,255,0.7)';ctx.lineWidth=3;ctx.shadowColor='#fff';ctx.shadowBlur=4;ctx.stroke();ctx.shadowBlur=0;
     }},
-  kunai:{r:14,                                          // пустынный: жёлтый, три обмотки, быстро кидает кунаи по одному
+  kunai:{r:14,speed:MUMMY_SPEED,                                        // пустынный: жёлтый, три обмотки, быстро кидает кунаи по одному
     shoot(n,t){
       if(t-n.lastShot<KUNAI_RATE)return;n.lastShot=t;
       const a=Math.atan2(player.wy-n.wy,player.wx-n.wx),R=n.r+10;
@@ -681,11 +681,14 @@ const NPC_KINDS={
       const r=n.r,ang=Math.atan2(player.wy-n.wy,player.wx-n.wx),lx=Math.cos(ang)*2,ly=Math.sin(ang)*2;
       ctx.beginPath();ctx.arc(sx,sy,r,0,6.283);ctx.fillStyle='#e2c65c';ctx.shadowColor='#ffd24a';ctx.shadowBlur=12;ctx.fill();ctx.shadowBlur=0;
       ctx.save();ctx.beginPath();ctx.arc(sx,sy,r,0,6.283);ctx.clip();
-      ctx.strokeStyle='#8a6a1a';ctx.lineWidth=3;
-      for(const k of[-.62,0,.62]){ctx.beginPath();ctx.moveTo(sx-r,sy+k*r-4);ctx.lineTo(sx+r,sy+k*r+4);ctx.stroke()}   // три обмотки
+      ctx.strokeStyle='#8a6a1a';
+      const wrap=(x1,y1,x2,y2,w)=>{ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(sx+x1*r,sy+y1*r);ctx.lineTo(sx+x2*r,sy+y2*r);ctx.stroke()};
+      wrap(-1,-.66,1,-.74,2.6);   // верхняя — почти горизонтальная
+      wrap(-1,-.4,1,.6,3.2);      // средняя — наискось через всё тело
+      wrap(-1,.7,1,.62,2.6);      // нижняя
       ctx.restore();
       ctx.fillStyle='#2a1c04';                           // глаза между обмотками смотрят на игрока
-      for(const e of[-1,1]){ctx.beginPath();ctx.arc(sx+e*r*.32+lx,sy-r*.3+ly,r*.12,0,6.283);ctx.fill()}
+      for(const e of[-1,1]){ctx.beginPath();ctx.arc(sx+e*r*.32+lx,sy-r*.4+ly,r*.1,0,6.283);ctx.fill()}
     }}
 };
 
@@ -739,7 +742,7 @@ function updateNpcs(t){
       const td=Math.sqrt(tdx*tdx+tdy*tdy);
       if(td>0.5){
         const ux=tdx/td,uy=tdy/td;
-        const nx2=n.wx+ux*NPC_SPEED*DT,ny2=n.wy+uy*NPC_SPEED*DT;
+        const nsp=NPC_KINDS[n.kind].speed*DT,nx2=n.wx+ux*nsp,ny2=n.wy+uy*nsp;
         if(npcCanMove(nx2,n.wy,n.r))n.wx=nx2;
         if(npcCanMove(n.wx,ny2,n.r))n.wy=ny2;
       }
